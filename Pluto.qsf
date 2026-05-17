@@ -1,0 +1,122 @@
+# Copyright (C) 1991-2005 Altera Corporation
+# Your use of Altera Corporation's design tools, logic functions
+# and other software and tools, and its AMPP partner logic
+# functions, and any output files any of the foregoing
+# (including device programming or simulation files), and any
+# associated documentation or information are expressly subject
+# to the terms and conditions of the Altera Program License
+# Subscription Agreement, Altera MegaCore Function License
+# Agreement, or other applicable license agreement, including,
+# without limitation, that your use is for the sole purpose of
+# programming logic devices manufactured by Altera and sold by
+# Altera or its authorized distributors.  Please refer to the
+# applicable agreement for further details.
+
+
+# The default values for assignments are stored in the file
+#		Pluto_FlashyRevH_assignment_defaults.qdf
+# If this file doesn't exist, and for assignments not listed, see file
+#		assignment_defaults.qdf
+
+# Altera recommends that you do not modify this file. This
+# file is updated automatically by the Quartus II software
+# and any changes you make may be lost or overwritten.
+
+
+# Project-Wide Assignments
+# ========================
+set_global_assignment -name ORIGINAL_QUARTUS_VERSION "5.1 SP0.15"
+set_global_assignment -name PROJECT_CREATION_TIME_DATE "16:03:52  FEBRUARY 19, 2006"
+
+# Pin & Location Assignments
+# ==========================
+set_location_assignment PIN_91 -to clk
+set_location_assignment PIN_39 -to clk_FC
+set_location_assignment PIN_38 -to clk_ADC
+set_location_assignment PIN_7 -to LED
+set_location_assignment PIN_47 -to ADC_dataA[0]
+set_location_assignment PIN_48 -to ADC_dataA[1]
+set_location_assignment PIN_33 -to ADC_dataA[2]
+set_location_assignment PIN_30 -to ADC_dataA[3]
+set_location_assignment PIN_31 -to ADC_dataA[4]
+set_location_assignment PIN_29 -to ADC_dataA[5]
+set_location_assignment PIN_27 -to ADC_dataA[6]
+set_location_assignment PIN_28 -to ADC_dataA[7]
+
+# Timing Assignments
+# ==================
+set_global_assignment -name TSU_REQUIREMENT "5 ns"
+
+# Analysis & Synthesis Assignments
+# ================================
+set_global_assignment -name FAMILY ACEX1K
+set_global_assignment -name TOP_LEVEL_ENTITY FlashyMini
+
+# Fitter Assignments
+# ==================
+set_global_assignment -name DEVICE "EP1K10TC100-3"
+set_global_assignment -name RESERVE_ALL_UNUSED_PINS "AS INPUT TRI-STATED"
+set_global_assignment -name OPTIMIZE_HOLD_TIMING OFF
+
+# Assembler Assignments
+# =====================
+set_global_assignment -name ON_CHIP_BITSTREAM_DECOMPRESSION OFF
+set_global_assignment -name GENERATE_RBF_FILE ON
+set_global_assignment -name RESERVE_ALL_UNUSED_PINS_NO_OUTPUT_GND "AS INPUT TRI-STATED"
+
+# Simulator Assignments
+# =====================
+
+# ----------------
+# start CLOCK(clk)
+
+# Timing Assignments
+# ==================
+set_global_assignment -name FMAX_REQUIREMENT "25 MHz" -section_id clk
+
+# end CLOCK(clk)
+# --------------
+
+# --------------------
+# start CLOCK(clk_ADC)
+
+# Timing Assignments
+# ==================
+set_global_assignment -name FMAX_REQUIREMENT "100 MHz" -section_id clk_ADC
+
+# end CLOCK(clk_ADC)
+# ------------------
+
+# -------------------
+# start CLOCK(clk_FC)
+
+# Timing Assignments
+# ==================
+set_global_assignment -name FMAX_REQUIREMENT "100 MHz" -section_id clk_FC
+
+# end CLOCK(clk_FC)
+# -----------------
+
+# --------------------
+# start ENTITY(flashy)
+
+# Timing Assignments
+# ==================
+
+# end ENTITY(flashy)
+# ------------------
+
+set_instance_assignment -name CLOCK_SETTINGS clk -to clk
+set_instance_assignment -name CLOCK_SETTINGS clk_ADC -to clk_ADC
+set_instance_assignment -name CLOCK_SETTINGS clk_FC -to clk_FC
+set_location_assignment PIN_77 -to RS232_RxD
+set_location_assignment PIN_78 -to RS232_TxD
+set_location_assignment PIN_49 -to DAC_control
+set_global_assignment -name LAST_QUARTUS_VERSION "9.0 SP2"
+set_global_assignment -name RESERVE_DATA0_AFTER_CONFIGURATION "USE AS REGULAR IO"
+set_global_assignment -name RESERVE_DATA7_THROUGH_DATA1_AFTER_CONFIGURATION "USE AS REGULAR IO"
+set_global_assignment -name RESERVE_NWS_NRS_NCS_CS_AFTER_CONFIGURATION "USE AS REGULAR IO"
+set_global_assignment -name RESERVE_RDYNBUSY_AFTER_CONFIGURATION "USE AS REGULAR IO"
+set_global_assignment -name RESERVE_DCLK_AFTER_CONFIGURATION "USE AS REGULAR IO"
+set_global_assignment -name SOURCE_FILE Pluto.qsf
+set_global_assignment -name VERILOG_FILE FlashyMini.v

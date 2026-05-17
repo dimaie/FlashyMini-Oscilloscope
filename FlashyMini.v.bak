@@ -1,0 +1,261 @@
+// Minimal Flashy design
+// (c) fpga4fun.com KNJN LLC 2010
+
+// This design demonstrates how to acquire high-speed data from the Flashy board.
+// We store the ADC data at high speed into a blockram, and we send it back to the PC at low speed.
+// This is a minimal design: one channel only, no trigger, no frequency counter.
+
+// "FlashyMini.c" and "FlashyMini.cpp" are also provided to display the acquired data
+
+//////////////////////////////////////////////////
+module FlashyMini(clk, clk_ADC, clk_FC, ADC_dataA, RS232_RxD, RS232_TxD, DAC_control, LED);
+input clk;		// System clock (25MHz typical)
+input clk_ADC;	// Flashy ADC clock (100MHz typical)
+input clk_FC;	// Flashy period output (not used in this design)
+
+input RS232_RxD;
+output RS232_TxD;
+
+input [7:0] ADC_dataA;
+//input [7:0] ADC_dataB; // not used in this design
+
+output DAC_control;
+output LED;
+
+wire clk_acq = clk_ADC;
+
+// we start acquisition when we receive a character
+wire StartAcquisition;
+async_receiver receiver(.clk(clk), .RxD(RS232_RxD), .RxD_data_ready(StartAcquisition));//, .RxD_data(datain)
+
+wire Acquiring;
+reg [8:0] wraddress;
+wire DoneAcquiring = &wraddress;
+
+// start the aquisition in the clk_acq clock domain
+wire AcquisitionDone;
+TaskAck_CrossDomain TaskAck_AcquireADC(
+	.clkA(clk), .TaskStart_clkA(StartAcquisition), .TaskBusy_clkA(), .TaskDone_clkA(AcquisitionDone), 
+	.clkB(clk_acq), .TaskStart_clkB(), .TaskBusy_clkB(Acquiring), .TaskDone_clkB(DoneAcquiring));
+
+always @(posedge clk_acq) if(Acquiring) wraddress<=wraddress+9'h1;
+reg [8:0] rdaddress;
+reg [7:0] ADC_dataA_reg;  always @(posedge clk_acq) ADC_dataA_reg <= ADC_dataA;
+wire [7:0] ram_output;
+
+// store the acquired data in a blockram
+RAM_8x512 ADC_RAM(
+	.wr_clk(clk_acq), .data_in(ADC_dataA_reg), .wr_adr(wraddress), .wr_en(Acquiring), 
+	.rd_clk(clk), .data_out(ram_output), .rd_adr(rdaddress), .rd_en(1'b1));
+
+// send back the data to the PC
+wire TxD_busy;
+wire SendingToPC = |rdaddress;
+wire dataout_onebyte = ~TxD_busy & (AcquisitionDone | SendingToPC);
+async_transmitter async_txd(.clk(clk), .TxD(RS232_TxD), .TxD_start(dataout_onebyte), .TxD_busy(TxD_busy), .TxD_data(ram_output));
+always @(posedge clk) if(dataout_onebyte) rdaddress<=rdaddress+9'h1;
+
+// Minimal DAC_control logic
+// Required with some revisions of Flashy that don't work if the DAC is not set to a minimum value
+// See the Flashy documentation for more details
+wire [7:0] DAC_regdata[3:0];
+assign DAC_regdata[0] = 8'b11000000;  // minimum values (corresponds to maximum vertical pos + maximum range)
+assign DAC_regdata[1] = 8'b10000000;
+assign DAC_regdata[2] = 8'b11000000;
+assign DAC_regdata[3] = 8'b10000000;
+parameter psdac = 8;
+reg [31:0] DAC_cnt;  always @(posedge clk) DAC_cnt <= DAC_cnt + 1;
+wire [15:0] DAC_data = {5'b11111, DAC_cnt[psdac+9:psdac+8], 1'b1, DAC_regdata[DAC_cnt[psdac+9:psdac+8]]};
+reg DAC_control; always @(posedge clk) DAC_control <= &DAC_cnt[psdac+7:psdac+5] & (&DAC_cnt[psdac:1] ? ~DAC_cnt[0] : DAC_data[~DAC_cnt[psdac+4:psdac+1]]);
+
+///////////////////////////////////
+assign LED = SendingToPC;
+endmodule
+
+
+
+////////////////////////////////////////////////////////////////////////
+// module RAM_8x512
+// Dual-port RAM, 8 bits wide, 512 bytes deep, Altera style
+
+module RAM_8x512(wr_adr, data_in, wr_clk, wr_en, rd_adr, data_out, rd_clk, rd_en);
+input	[8:0] wr_adr;
+input	[7:0] data_in;
+input	wr_clk;
+input	wr_en;
+
+input	[8:0] rd_adr;
+output	[7:0] data_out;
+input	rd_clk;
+input	rd_en;
+
+lpm_ram_dp RAM(
+	.wraddress(wr_adr), .data(data_in), .wrclock(wr_clk), .wren(wr_en), 
+	.rdaddress(rd_adr), .q  (data_out), .rdclock(rd_clk), .rdclken(rd_en)//.rden(rd_en)
+);
+defparam
+	RAM.lpm_width = 8,
+	RAM.lpm_widthad = 9,
+	RAM.rd_en_used = "TRUE",
+	RAM.lpm_indata = "REGISTERED",
+	RAM.lpm_wraddress_control = "REGISTERED",
+	RAM.lpm_rdaddress_control = "REGISTERED",
+	RAM.lpm_outdata = "REGISTERED",
+	RAM.use_eab = "ON";
+
+endmodule
+
+
+
+////////////////////////////////////////////////////////////////////////
+// module TaskAck_CrossDomain
+// Allows waiting for a task to be completed in a different clock domain
+// See http://www.fpga4fun.com/CrossClockDomain.html
+
+module TaskAck_CrossDomain(
+    clkA, TaskStart_clkA, TaskBusy_clkA, TaskDone_clkA, 
+    clkB, TaskStart_clkB, TaskBusy_clkB, TaskDone_clkB);
+
+// clkA domain signals
+input clkA;
+input TaskStart_clkA;
+output TaskBusy_clkA, TaskDone_clkA;
+
+// clkB domain signals
+input clkB;
+output TaskBusy_clkB, TaskStart_clkB;
+input TaskDone_clkB;
+
+reg FlagToggle_clkA, FlagToggle_clkB, Busyhold_clkB;
+reg [2:0] SyncA_clkB, SyncB_clkA;
+
+always @(posedge clkA) if(TaskStart_clkA & ~TaskBusy_clkA) FlagToggle_clkA <= ~FlagToggle_clkA;
+
+always @(posedge clkB) SyncA_clkB <= {SyncA_clkB[1:0], FlagToggle_clkA};
+assign TaskStart_clkB = (SyncA_clkB[2] ^ SyncA_clkB[1]);
+assign TaskBusy_clkB = TaskStart_clkB | Busyhold_clkB;
+always @(posedge clkB) Busyhold_clkB <= ~TaskDone_clkB & TaskBusy_clkB;
+always @(posedge clkB) if(TaskBusy_clkB & TaskDone_clkB) FlagToggle_clkB <= FlagToggle_clkA;
+
+always @(posedge clkA) SyncB_clkA <= {SyncB_clkA[1:0], FlagToggle_clkB};
+assign TaskBusy_clkA = FlagToggle_clkA ^ SyncB_clkA[2];
+assign TaskDone_clkA = SyncB_clkA[2] ^ SyncB_clkA[1];
+endmodule
+
+////////////////////////////////////////////////////////
+module async_receiver(
+	input clk,
+	input RxD,
+	output reg RxD_data_ready = 0,
+	output reg [7:0] RxD_data = 0,  // data received, valid only (for one clock cycle) when RxD_data_ready is asserted
+
+	// We also detect if a gap occurs in the received stream of characters
+	// That can be useful if multiple characters are sent in burst
+	//  so that multiple characters can be treated as a "packet"
+	output RxD_idle,  // asserted when no data has been received for a while
+	output reg RxD_endofpacket = 0  // asserted for one clock cycle when a packet has been detected (i.e. RxD_idle is going high)
+);
+parameter ClkFrequency = 25000000; // 25MHz
+parameter Baud = 115200;
+
+// we oversample the RxD line to capture each RxD data bit at the "right" time
+parameter Oversampling = 8;  // default is 8 times oversampling (use 16 for higher quality reception, must be a power of 2)
+
+`ifdef ASSERT
+assert(ClkFrequency>=Baud*Oversampling);  // frequency high enough for current baud rate and oversampling?
+assert(Oversampling>=8 && ((Oversampling & (Oversampling-1))==0));  // invalid oversampling value?
+`endif
+
+////////////////////////////////
+reg [3:0] RxD_state = 0;
+
+`ifdef SIMULATION
+wire RxD_bit = RxD;
+wire sampleNow = 1'b1;  // receive one bit per clock cycle
+
+`else
+wire OversamplingTick;
+BaudTickGen #(ClkFrequency, Baud, Oversampling) tickgen(.clk(clk), .enable(1'b1), .tick(OversamplingTick));
+
+// synchronize RxD to our clk domain
+reg [1:0] RxD_sync = 2'b11;
+always @(posedge clk) if(OversamplingTick) RxD_sync <= {RxD_sync[0], RxD};
+
+// and filter it
+reg [1:0] Filter_cnt = 2'b11;
+reg RxD_bit = 1'b1;
+
+always @(posedge clk)
+if(OversamplingTick)
+begin
+	if(RxD_sync[1]==1'b1 && Filter_cnt!=2'b11) Filter_cnt <= Filter_cnt + 1'd1;
+	else 
+	if(RxD_sync[1]==1'b0 && Filter_cnt!=2'b00) Filter_cnt <= Filter_cnt - 1'd1;
+
+	if(Filter_cnt==2'b11) RxD_bit <= 1'b1;
+	else
+	if(Filter_cnt==2'b00) RxD_bit <= 1'b0;
+end
+
+// and decide when is the good time to sample the RxD line
+function integer log2(input integer v); begin log2=0; while(v>>log2) log2=log2+1; end endfunction
+localparam l2o = log2(Oversampling);
+reg [l2o-2:0] OversamplingCnt = 0;
+always @(posedge clk) if(OversamplingTick) OversamplingCnt <= (RxD_state==0) ? 1'd0 : OversamplingCnt + 1'd1;
+wire sampleNow = OversamplingTick && (OversamplingCnt==Oversampling/2-1);
+`endif
+
+// now we can accumulate the RxD bits in a shift-register
+always @(posedge clk)
+case(RxD_state)
+	4'b0000: if(~RxD_bit) RxD_state <= `ifdef SIMULATION 4'b1000 `else 4'b0001 `endif;  // start bit found?
+	4'b0001: if(sampleNow) RxD_state <= 4'b1000;  // sync start bit to sampleNow
+	4'b1000: if(sampleNow) RxD_state <= 4'b1001;  // bit 0
+	4'b1001: if(sampleNow) RxD_state <= 4'b1010;  // bit 1
+	4'b1010: if(sampleNow) RxD_state <= 4'b1011;  // bit 2
+	4'b1011: if(sampleNow) RxD_state <= 4'b1100;  // bit 3
+	4'b1100: if(sampleNow) RxD_state <= 4'b1101;  // bit 4
+	4'b1101: if(sampleNow) RxD_state <= 4'b1110;  // bit 5
+	4'b1110: if(sampleNow) RxD_state <= 4'b1111;  // bit 6
+	4'b1111: if(sampleNow) RxD_state <= 4'b0010;  // bit 7
+	4'b0010: if(sampleNow) RxD_state <= 4'b0000;  // stop bit
+	default: RxD_state <= 4'b0000;
+endcase
+
+always @(posedge clk)
+if(sampleNow && RxD_state[3]) RxD_data <= {RxD_bit, RxD_data[7:1]};
+
+//reg RxD_data_error = 0;
+always @(posedge clk)
+begin
+	RxD_data_ready <= (sampleNow && RxD_state==4'b0010 && RxD_bit);  // make sure a stop bit is received
+	//RxD_data_error <= (sampleNow && RxD_state==4'b0010 && ~RxD_bit);  // error if a stop bit is not received
+end
+
+reg [l2o+1:0] GapCnt = 0;
+always @(posedge clk) if (RxD_state!=0) GapCnt<=0; else if(OversamplingTick & ~GapCnt[log2(Oversampling)+1]) GapCnt <= GapCnt + 1'h1;
+assign RxD_idle = GapCnt[l2o+1];
+always @(posedge clk) RxD_endofpacket <= OversamplingTick & ~GapCnt[l2o+1] & &GapCnt[l2o:0];
+endmodule
+
+////////////////////////////////////////////////////////
+module BaudTickGen(
+	input clk, enable,
+	output tick  // generate a tick at the specified baud rate * oversampling
+);
+parameter ClkFrequency = 25000000;
+parameter Baud = 115200;
+parameter Oversampling = 1;
+
+function integer log2(input integer v); begin log2=0; while(v>>log2) log2=log2+1; end endfunction
+localparam AccWidth = log2(ClkFrequency/Baud)+8;  // +/- 2% max timing error over a byte
+reg [AccWidth:0] Acc = 0;
+localparam ShiftLimiter = log2(Baud*Oversampling >> (31-AccWidth));  // this makes sure Inc calculation doesn't overflow
+localparam Inc = ((Baud*Oversampling << (AccWidth-ShiftLimiter))+(ClkFrequency>>(ShiftLimiter+1)))/(ClkFrequency>>ShiftLimiter);
+always @(posedge clk) if(enable) Acc <= Acc[AccWidth-1:0] + Inc[AccWidth:0]; else Acc <= Inc[AccWidth:0];
+assign tick = Acc[AccWidth];
+endmodule
+
+
+////////////////////////////////////////////////////////
+

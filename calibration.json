@@ -1,0 +1,12 @@
+{
+    "Voltage (1x)": {
+        "adc_offset": 62,
+        "adc_voltage_range": 1.33,
+        "adc_steps": 167.0
+    },
+    "Voltage (10x)": {
+        "adc_offset": 62,
+        "adc_voltage_range": 13.3,
+        "adc_steps": 167.0
+    }
+}
